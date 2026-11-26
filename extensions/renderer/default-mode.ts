@@ -426,6 +426,8 @@ function createCcstyleTool(
 }
 
 function syncToolShell(component: any, shell: "default" | "self"): void {
+	// Pi-Bolt mounts shells lazily; its shell getters call back into getRenderShell.
+	if (typeof component.mountedShell === "function") return;
 	const target = shell === "self" ? component.selfRenderContainer : component.contentBox;
 	if (!target || !Array.isArray(component.children)) return;
 	const candidates = new Set(

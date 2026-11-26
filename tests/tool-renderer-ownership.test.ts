@@ -532,6 +532,70 @@ test("global renderer reload chains external wrappers and shutdown restores them
 	}
 });
 
+test("global renderer leaves lazily mounted shells to Pi", async () => {
+	const prototype = ToolExecutionComponent.prototype as any;
+	const originalGetRenderShell = prototype.getRenderShell;
+	const events = new Map<string, Function>();
+	const ctx = {
+		mode: "tui",
+		hasUI: true,
+		ui: { theme: {}, setStatus() {}, requestRender() {} },
+	} as any;
+	class LazyShellComponent {
+		toolName = "custom";
+		toolDefinition = {
+			name: "custom",
+			renderCall: () => new Text("call", 0, 0),
+			renderResult: () => new Text("result", 0, 0),
+		};
+		builtInToolDefinition = undefined;
+		expanded = false;
+		children: unknown[] = [];
+		shell?: { kind: "default" | "self"; container: unknown };
+		mountedShell() {
+			return this.shell ?? this.addShell();
+		}
+		addShell() {
+			const kind = prototype.getRenderShell.call(this);
+			const container = {};
+			this.children.push(container);
+			this.shell = { kind, container };
+			return this.shell;
+		}
+		get selfRenderContainer() {
+			return this.mountedShell().container;
+		}
+		get contentBox() {
+			return this.mountedShell().container;
+		}
+		get contentText() {
+			return undefined;
+		}
+	}
+
+	try {
+		claudeCodeStyleExtension(
+			{
+				registerCommand() {},
+				registerShortcut() {},
+				on(name: string, handler: Function) {
+					events.set(name, handler);
+				},
+			} as any,
+			{ mode: "on", excludeRenderers: [] },
+		);
+		await events.get("session_start")?.({}, ctx);
+		const component = new LazyShellComponent();
+
+		assert.equal(component.mountedShell().kind, "self");
+		assert.deepEqual(component.children, [component.selfRenderContainer]);
+	} finally {
+		await events.get("session_shutdown")?.({}, ctx);
+		prototype.getRenderShell = originalGetRenderShell;
+		delete (globalThis as any)[Symbol.for("pi.ccstyle.global-tool-render-patch")];
+	}
+});
+
 test("global renderer shutdown does not overwrite wrappers installed later", async () => {
 	const prototype = ToolExecutionComponent.prototype as any;
 	const methodNames = [
